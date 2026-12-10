@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Cpu, Eraser, FolderOpen, Play, RefreshCw, Trash2 } from "lucide-react";
+import { Cpu, Eraser, FolderOpen, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import Button from "../../shell/Button";
 import Card from "../../shell/Card";
 import PageShell from "../../shell/PageShell";
@@ -19,11 +19,14 @@ import {
  * ESP32 烧录页：对齐 Qt 版 `app/esp32_flash_tab.py`。
  * 烧录、擦除、检测全部在 Rust 侧通过 espflash 直连串口完成，
  * 这里只负责参数编排、进度条与日志展示。
+ *
+ * 布局：左侧参数与下载任务，右侧「操作日志 / 芯片信息」两个 tab，
+ * 芯片详情只在点过「检测芯片」之后才渲染，默认不占版面。
  */
 
 const PREFS_KEY = "multifun-serial.flash.prefs.v1";
-/** 与旧版一致：固定 4 行任务，第一行默认勾选 */
-const ROW_COUNT = 4;
+/** 下载内容默认只留一行，需要更多就点「添加一行」 */
+const MIN_ROWS = 1;
 /** 日志只保留最近若干行，反复重试不会把页面拖慢 */
 const MAX_LOGS = 500;
 const DEFAULT_BAUD = 460800;
@@ -81,6 +84,10 @@ type Phase = "flash" | "erase" | "detect" | null;
 
 type StatusTone = "idle" | "busy" | "ok" | "error";
 
+type SideTab = "log" | "chip";
+
+const emptyRow = (checked = true): TaskRow => ({ checked, addr: "0x0", path: "" });
+
 const loadPrefs = (): FlashPrefs => {
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -127,9 +134,7 @@ export default function EspFlashPage() {
   const [chip, setChip] = useState(prefs.chip ?? "auto");
 
   const [rows, setRows] = useState<TaskRow[]>(() => {
-    const saved = prefs.rows ?? [];
-    return Array.from({ length: ROW_COUNT }, (_, index) => {
-      const item = saved[index];
+    const saved = (prefs.rows ?? []).map((item, index) => {
       const path = item?.path ?? "";
       return {
         checked: item?.checked ?? index === 0,
@@ -138,6 +143,9 @@ export default function EspFlashPage() {
         path,
       };
     });
+    // 旧版固定 4 行会把空行一起存下来，这里裁掉尾部空行，至少留一行
+    while (saved.length > MIN_ROWS && saved[saved.length - 1].path === "") saved.pop();
+    return saved.length > 0 ? saved : [emptyRow()];
   });
 
   const [status, setStatus] = useState<{ text: string; tone: StatusTone }>({
@@ -151,6 +159,9 @@ export default function EspFlashPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [info, setInfo] = useState<ChipInfo>(EMPTY_INFO);
   const [infoHint, setInfoHint] = useState("点击「检测芯片」读取芯片与 Flash 信息");
+  /** 只有真正检测成功过才渲染芯片详情，否则右栏只显示空状态 */
+  const [detected, setDetected] = useState(false);
+  const [tab, setTab] = useState<SideTab>("log");
 
   const [logs, setLogs] = useState<LogRow[]>(() =>
     backend.mock
@@ -262,6 +273,11 @@ export default function EspFlashPage() {
   const patchRow = (index: number, patch: Partial<TaskRow>) =>
     setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
 
+  const addRow = () => setRows((prev) => [...prev, emptyRow()]);
+
+  const removeRow = (index: number) =>
+    setRows((prev) => (prev.length <= MIN_ROWS ? prev : prev.filter((_, i) => i !== index)));
+
   const handleBrowse = async (index: number) => {
     const picked = await backend.chooseBinFile();
     if (!picked) return;
@@ -285,11 +301,20 @@ export default function EspFlashPage() {
       return;
     }
 
-    // 只收勾选的行；行号用表格里的真实行号，报错文案才对得上用户看到的那一行
+    // 只收勾选且确实选了文件的行；行号用表格里的真实行号，报错文案才对得上用户看到的那一行
     const entries: FlashEntryInput[] = [];
+    const skipped: number[] = [];
     rows.forEach((row, index) => {
-      if (row.checked) entries.push({ row: index + 1, addr: row.addr, path: row.path });
+      if (!row.checked) return;
+      if (row.path.trim() === "") {
+        skipped.push(index + 1);
+        return;
+      }
+      entries.push({ row: index + 1, addr: row.addr, path: row.path });
     });
+    if (skipped.length > 0) {
+      appendLog(`第 ${skipped.join("、")} 行已勾选但没选 bin 文件，已跳过`, "warn");
+    }
     if (entries.length === 0) {
       setStatus({ text: "请至少选择一个烧录任务", tone: "error" });
       appendLog("请至少选择一个烧录任务", "error");
@@ -301,6 +326,7 @@ export default function EspFlashPage() {
     setProgress(0);
     setSpeed(0);
     setStatus({ text: "烧录中…", tone: "busy" });
+    setTab("log");
     try {
       const report = await backend.espFlash(port, baud, chip, entries);
       setProgress(100);
@@ -334,6 +360,7 @@ export default function EspFlashPage() {
     setProgress(0);
     setSpeed(0);
     setStatus({ text: "擦除中…", tone: "busy" });
+    setTab("log");
     try {
       await backend.espErase(port, baud, chip);
       setProgress(100);
@@ -362,9 +389,12 @@ export default function EspFlashPage() {
     setPhase("detect");
     setStatus({ text: "检测中…", tone: "busy" });
     setInfoHint("正在读取芯片与 Flash 信息…");
+    // 检测期间就把右栏切到芯片 tab，进度与结果都在同一个地方
+    setTab("chip");
     try {
       const result = await backend.espDetect(port, baud, chip);
       setInfo(result);
+      setDetected(true);
       const filled = Object.values(result).filter(
         (value) => value !== "" && value !== "—",
       ).length;
@@ -375,6 +405,7 @@ export default function EspFlashPage() {
       );
       setStatus({ text: "检测完成", tone: "ok" });
     } catch (error) {
+      setDetected(false);
       setInfoHint("检测失败，请检查串口后重试");
       setStatus({ text: "检测失败", tone: "error" });
       appendLog(errorText(error), "error");
@@ -383,6 +414,44 @@ export default function EspFlashPage() {
       finishPhase();
     }
   };
+
+  /* ---------------- 右侧面板 ---------------- */
+
+  const chipPanel = detected ? (
+    <div className="fx-chip-panel">
+      <p className="fx-chip-panel__hint">{infoHint}</p>
+      <div className="fx-chips">
+        {CHIP_FIELDS.map(({ key, label }) => (
+          <div className="fx-chip-field" key={key}>
+            <span className="fx-chip-field__label">{label}</span>
+            <span className="fx-chip-field__value mono" title={info[key]}>
+              {info[key]}
+            </span>
+          </div>
+        ))}
+        <div className="fx-chip-field fx-chip-field--wide">
+          <span className="fx-chip-field__label">功能特性</span>
+          <span className="fx-chip-field__value mono">{info.features}</span>
+        </div>
+      </div>
+    </div>
+  ) : (
+    <div className="fx-chip-empty">
+      <Cpu size={24} />
+      <p className="fx-chip-empty__title">还没有读取芯片信息</p>
+      <p className="fx-chip-empty__hint">{infoHint}</p>
+      <Button
+        variant="secondary"
+        size="small"
+        onClick={() => void handleDetect()}
+        loading={phase === "detect"}
+        disabled={busy || port === ""}
+      >
+        <Cpu size={14} />
+        检测芯片
+      </Button>
+    </div>
+  );
 
   return (
     <PageShell
@@ -413,200 +482,243 @@ export default function EspFlashPage() {
         </>
       }
     >
-      <Card title="串口设置" subtitle="烧录时独占端口，结束后自动释放；握手固定 115200，连上后再切到所选档位">
-        <div className="fx-config">
-          <div className="fx-row">
-            <span className="fx-row__label">端口号</span>
-            <div className="fx-row__controls">
-              <select
-                className="select"
-                value={port}
-                onChange={(event) => setPort(event.target.value)}
-                disabled={busy}
-                aria-label="烧录串口"
-              >
-                {ports.length === 0 && <option value="">未发现串口</option>}
-                {ports.map((item) => (
-                  <option key={item.port} value={item.port}>
-                    {portLabel(item)}
-                  </option>
-                ))}
-              </select>
+      <div className="fx-layout">
+        <div className="fx-col">
+          <Card
+            title="串口设置"
+            subtitle="烧录时独占端口，结束后自动释放；握手固定 115200，连上后再切到所选档位"
+          >
+            <div className="fx-config">
+              <div className="fx-row">
+                <span className="fx-row__label">端口号</span>
+                <div className="fx-row__controls">
+                  <select
+                    className="select"
+                    value={port}
+                    onChange={(event) => setPort(event.target.value)}
+                    disabled={busy}
+                    aria-label="烧录串口"
+                  >
+                    {ports.length === 0 && <option value="">未发现串口</option>}
+                    {ports.map((item) => (
+                      <option key={item.port} value={item.port}>
+                        {portLabel(item)}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    onClick={() => void refreshPorts()}
+                    loading={refreshing}
+                    disabled={busy}
+                  >
+                    <RefreshCw size={14} />
+                    刷新
+                  </Button>
+                  <span className={`fx-status fx-status--${status.tone}`} role="status">
+                    {status.text}
+                  </span>
+                </div>
+              </div>
+
+              <div className="fx-row">
+                <span className="fx-row__label">通信参数</span>
+                <div className="fx-row__controls">
+                  <span className="fx-inline-label">波特率</span>
+                  <select
+                    className="select fx-select--narrow"
+                    value={String(baud)}
+                    onChange={(event) => setBaud(Number(event.target.value))}
+                    disabled={busy}
+                    aria-label="烧录波特率"
+                  >
+                    {FLASH_BAUD_RATES.map((rate) => (
+                      <option key={rate} value={rate}>
+                        {rate}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="fx-inline-label">芯片型号</span>
+                  <select
+                    className="select fx-select--narrow"
+                    value={chip}
+                    onChange={(event) => setChip(event.target.value)}
+                    disabled={busy}
+                    aria-label="目标芯片型号"
+                  >
+                    {FLASH_CHIPS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="field__hint">不确定型号时用「自动检测」</span>
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          <Card
+            title="下载内容"
+            subtitle="勾选要写入的行；地址一律按十六进制解释，0x10000 与 10000 等价"
+            actions={
               <Button
                 variant="secondary"
                 size="small"
-                onClick={() => void refreshPorts()}
-                loading={refreshing}
+                onClick={addRow}
                 disabled={busy}
+                title="再加一行烧录任务"
               >
-                <RefreshCw size={14} />
-                刷新
+                <Plus size={14} />
+                添加一行
               </Button>
-              <span className={`fx-status fx-status--${status.tone}`} role="status">
-                {status.text}
-              </span>
-            </div>
-          </div>
-
-          <div className="fx-row">
-            <span className="fx-row__label">通信参数</span>
-            <div className="fx-row__controls">
-              <span className="fx-inline-label">波特率</span>
-              <select
-                className="select fx-select--narrow"
-                value={String(baud)}
-                onChange={(event) => setBaud(Number(event.target.value))}
-                disabled={busy}
-                aria-label="烧录波特率"
-              >
-                {FLASH_BAUD_RATES.map((rate) => (
-                  <option key={rate} value={rate}>
-                    {rate}
-                  </option>
-                ))}
-              </select>
-              <span className="fx-inline-label">芯片型号</span>
-              <select
-                className="select fx-select--narrow"
-                value={chip}
-                onChange={(event) => setChip(event.target.value)}
-                disabled={busy}
-                aria-label="目标芯片型号"
-              >
-                {FLASH_CHIPS.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-              <span className="field__hint">不确定型号时用「自动检测」</span>
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      <Card title="下载内容" subtitle="勾选要写入的行；地址一律按十六进制解释，0x10000 与 10000 等价">
-        <div className="fx-tasks">
-          {rows.map((row, index) => (
-            <div key={index} className={`fx-task${row.checked ? " is-on" : ""}`}>
-              <Switch
-                checked={row.checked}
-                onChange={(checked) => patchRow(index, { checked })}
-                ariaLabel={`第 ${index + 1} 行参与烧录`}
-              />
-              <span className="fx-task__no">{index + 1}</span>
-              <span className="fx-inline-label">烧录地址</span>
-              <input
-                className="input input--mono fx-task__addr"
-                value={row.addr}
-                placeholder="0x0"
-                aria-label={`第 ${index + 1} 行烧录地址`}
-                onChange={(event) => patchRow(index, { addr: event.target.value })}
-                disabled={busy}
-              />
-              <span className="fx-inline-label">Bin 文件</span>
-              <input
-                className="input input--mono input--grow fx-task__path"
-                value={row.path}
-                placeholder="选择 bin 文件路径"
-                title={row.path}
-                aria-label={`第 ${index + 1} 行 Bin 文件`}
-                onChange={(event) => patchRow(index, { path: event.target.value })}
-                disabled={busy}
-              />
-              <Button
-                variant="icon"
-                size="small"
-                title="选择 Bin 文件"
-                aria-label={`选择第 ${index + 1} 行的 Bin 文件`}
-                onClick={() => void handleBrowse(index)}
-                disabled={busy}
-              >
-                <FolderOpen size={14} />
-              </Button>
-            </div>
-          ))}
-        </div>
-
-        <div className="fx-progress">
-          <span className="fx-progress__label">进度</span>
-          <div
-            className="fx-progress__track"
-            role="progressbar"
-            aria-valuenow={progress}
-            aria-valuemin={0}
-            aria-valuemax={100}
+            }
           >
-            <div className="fx-progress__fill" style={{ width: `${progress}%` }} />
-          </div>
-          <span className="fx-progress__value">{progress}%</span>
-          {speed > 0 && (
-            <span className="fx-progress__speed mono" title="从开始写入到现在的平均速度">
-              {formatSpeed(speed)}
-            </span>
-          )}
-        </div>
-      </Card>
-
-      <Card
-        title="芯片信息"
-        subtitle={infoHint}
-        actions={
-          <Button
-            variant="secondary"
-            size="small"
-            onClick={() => void handleDetect()}
-            loading={phase === "detect"}
-            disabled={busy || port === ""}
-          >
-            <Cpu size={14} />
-            检测芯片
-          </Button>
-        }
-      >
-        <div className="fx-chips">
-          {CHIP_FIELDS.map(({ key, label }) => (
-            <div className="fx-chip-field" key={key}>
-              <span className="fx-chip-field__label">{label}</span>
-              <span className="fx-chip-field__value mono" title={info[key]}>
-                {info[key]}
-              </span>
+            <div className="fx-tasks">
+              {rows.map((row, index) => (
+                <div key={index} className={`fx-task${row.checked ? " is-on" : ""}`}>
+                  <Switch
+                    checked={row.checked}
+                    onChange={(checked) => patchRow(index, { checked })}
+                    ariaLabel={`第 ${index + 1} 行参与烧录`}
+                  />
+                  <span className="fx-task__no">{index + 1}</span>
+                  <span className="fx-inline-label">烧录地址</span>
+                  <input
+                    className="input input--mono fx-task__addr"
+                    value={row.addr}
+                    placeholder="0x0"
+                    aria-label={`第 ${index + 1} 行烧录地址`}
+                    onChange={(event) => patchRow(index, { addr: event.target.value })}
+                    disabled={busy}
+                  />
+                  <span className="fx-inline-label">Bin 文件</span>
+                  <input
+                    className="input input--mono input--grow fx-task__path"
+                    value={row.path}
+                    placeholder="选择 bin 文件路径"
+                    title={row.path}
+                    aria-label={`第 ${index + 1} 行 Bin 文件`}
+                    onChange={(event) => patchRow(index, { path: event.target.value })}
+                    disabled={busy}
+                  />
+                  <Button
+                    variant="icon"
+                    size="small"
+                    title="选择 Bin 文件"
+                    aria-label={`选择第 ${index + 1} 行的 Bin 文件`}
+                    onClick={() => void handleBrowse(index)}
+                    disabled={busy}
+                  >
+                    <FolderOpen size={14} />
+                  </Button>
+                  {/* 只剩一行时不给删，避免出现 0 行的空状态 */}
+                  {rows.length > MIN_ROWS && (
+                    <Button
+                      variant="icon"
+                      size="small"
+                      title="删除这一行"
+                      aria-label={`删除第 ${index + 1} 行`}
+                      onClick={() => removeRow(index)}
+                      disabled={busy}
+                    >
+                      <Trash2 size={14} />
+                    </Button>
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-          <div className="fx-chip-field fx-chip-field--wide">
-            <span className="fx-chip-field__label">功能特性</span>
-            <span className="fx-chip-field__value mono">{info.features}</span>
-          </div>
-        </div>
-      </Card>
 
-      <Card
-        title="操作日志"
-        actions={
-          <Button
-            variant="ghost"
-            size="small"
-            onClick={() => setLogs([])}
-            disabled={logs.length === 0}
-          >
-            <Trash2 size={14} />
-            清空
-          </Button>
-        }
-      >
-        <div className="fx-log" ref={logRef} role="log">
-          {logs.length === 0 ? (
-            <p className="fx-log__empty">烧录、擦除与检测的过程会出现在这里。</p>
-          ) : (
-            logs.map((line) => (
-              <div key={line.id} className={`fx-log__row fx-log--${line.level}`}>
-                <span className="fx-log__ts">[{line.ts}]</span>
-                <span className="fx-log__text">{line.text}</span>
+            <div className="fx-progress">
+              <span className="fx-progress__label">进度</span>
+              <div
+                className="fx-progress__track"
+                role="progressbar"
+                aria-valuenow={progress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div className="fx-progress__fill" style={{ width: `${progress}%` }} />
               </div>
-            ))
-          )}
+              <span className="fx-progress__value">{progress}%</span>
+              {speed > 0 && (
+                <span className="fx-progress__speed mono" title="从开始写入到现在的平均速度">
+                  {formatSpeed(speed)}
+                </span>
+              )}
+            </div>
+          </Card>
         </div>
-      </Card>
+
+        <Card className="fx-side">
+          <div className="fx-side__head">
+            <div className="segmented" role="tablist" aria-label="烧录辅助面板">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "log"}
+                className={`segmented__item${tab === "log" ? " is-active" : ""}`}
+                onClick={() => setTab("log")}
+              >
+                操作日志
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "chip"}
+                className={`segmented__item${tab === "chip" ? " is-active" : ""}`}
+                onClick={() => setTab("chip")}
+              >
+                芯片信息
+              </button>
+            </div>
+            <div className="fx-side__head-actions">
+              {tab === "log" ? (
+                <Button
+                  variant="ghost"
+                  size="small"
+                  onClick={() => setLogs([])}
+                  disabled={logs.length === 0}
+                >
+                  <Trash2 size={14} />
+                  清空
+                </Button>
+              ) : (
+                detected && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    onClick={() => void handleDetect()}
+                    loading={phase === "detect"}
+                    disabled={busy || port === ""}
+                  >
+                    <Cpu size={14} />
+                    重新检测
+                  </Button>
+                )
+              )}
+            </div>
+          </div>
+
+          {tab === "log" ? (
+            <div className="fx-log" ref={logRef} role="log">
+              {logs.length === 0 ? (
+                <p className="fx-log__empty">烧录、擦除与检测的过程会出现在这里。</p>
+              ) : (
+                logs.map((line) => (
+                  <div key={line.id} className={`fx-log__row fx-log--${line.level}`}>
+                    <span className="fx-log__ts">[{line.ts}]</span>
+                    <span className="fx-log__text">{line.text}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+            chipPanel
+          )}
+        </Card>
+      </div>
     </PageShell>
   );
 }

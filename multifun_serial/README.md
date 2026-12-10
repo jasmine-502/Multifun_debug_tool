@@ -9,9 +9,9 @@ Multifun Serial 是串口日志 / 调试工具，也是 `debug_tool` 里 ESP Log
 
 | 端 | 目录 | 状态 |
 |---|---|---|
-| PySide6 桌面版（全部 5 个 tab） | `debug_tool/` | 唯一稳定实现，继续维护 |
+| PySide6 桌面版（全部 5 个 tab） | `debug_tool/` | ❄️ 已停止维护（v2.0 起冻结），仅作历史参考 |
 | Android 日志端 | `esp_log_app/` | 独立 |
-| **Multifun Serial**（Tauri） | `multifun_serial/`（本目录） | 4 个 tab 已全部迁移：ESP Log + TCP/UDP 通信 + 固件合并 + ESP32 烧录 |
+| **Multifun Serial**（Tauri） | `multifun_serial/`（本目录） | ✅ 唯一在维护的版本，4 个 tab 已全部迁移：ESP Log + TCP/UDP 通信 + 固件合并 + ESP32 烧录 |
 
 目录名 `multifun_serial/`、Cargo crate `multifun-serial`、npm 包 `multifun-serial` 已统一到产品名。
 只留两处标识符按历史保留：bundle identifier `com.multifun.esplog` 与偏好键 `esp-log-console.*`——
@@ -167,9 +167,13 @@ src-tauri/src/firmware_merge.rs    扫描 / 解析 / 拼片，全部纯函数，
 - 允许直接选 `build` 目录，此时 `CMakeLists.txt` 从上一级找；
 - 合并后大小设了 512MB 上限，避免手填一个天文数字偏移把内存吃光（旧版没有这道闸）。
 
-页面上：项目目录可以直接拖进窗口（Tauri 的拖放事件是全局的，按当前页 `active` 门控，避免和日志页串扰）；
+页面上：项目目录可以直接拖进窗口（Tauri 的拖放事件是全局的，按当前页 `active` 门控，避免和日志页串扰），
+拖入时目录输入框描边高亮，不再有一条常驻的虚线提示条；
 输出文件名由「日期 / 版本号 / 项目名」三个开关拼成
 `merged_firmware[-项目名][-V版本][-YYYYMMDD_HHMMSS].bin`，预览用 `X.Y.Z` 占位、真正合并时才取实时时间；
+输出目录与文件名规则属于低频设置，收在「更多设置」折叠区里（收起时标题行给一句摘要，如 `输出 项目根目录 · 日期+版本`）；
+「合并固件」按钮放在页面底部的**贴底常驻操作条**上，条左侧是芯片 / Flash / 频率 / 条目数与输出文件名，
+滚到列表末尾或日志底部都不用回头找按钮；
 配置存 localStorage `multifun-serial.firmware.prefs.v1`，下次进来目录还在就自动扫一遍。
 
 ### 4.5 ESP32 烧录为什么不用 esptool
@@ -191,8 +195,12 @@ src-tauri/src/esp_flash.rs    烧录 / 擦除 / 检测，同步阻塞代码
   否则小固件会被握手时间拖成个位数 KB/s；擦除也复用同一个事件，所以进度条和速度不会停在 0；
 - 三个命令都丢进 `spawn_blocking`，不会卡住主线程；串口是一次性的（进来开、结束关），不会「烧录页握着串口关不掉」。
 
-页面上：4 行固定任务（第一行默认勾选）、地址**一律按十六进制**解释（`0x10000` 与 `10000` 等价，与合并页的十进制规则不同）、
-勾选与地址 / 路径持久化在 localStorage `multifun-serial.flash.prefs.v1`（只有确实选过 bin 的行沿用旧地址，空行回落 `0x0`）。
+页面上：下载内容**默认只有 1 行**（首行默认勾选），要写多个 bin 就点「添加一行」，行尾的删除按钮在只剩一行时隐藏；
+地址**一律按十六进制**解释（`0x10000` 与 `10000` 等价，与合并页的十进制规则不同）、
+勾选与地址 / 路径持久化在 localStorage `multifun-serial.flash.prefs.v1`（只有确实选过 bin 的行沿用旧地址，空行回落 `0x0`，
+读档时尾部空行会被裁掉，所以旧版固定 4 行留下的空行不会继续占版面）。
+页面分左右两栏：左侧串口设置 + 下载内容，右侧一块面板用 tab 在「操作日志 / 芯片信息」之间切换，
+**芯片详情只在点过「检测芯片」之后才渲染**，没检测时该 tab 只显示一个空状态和检测按钮。
 三个动作在 Rust 侧用 `AtomicBool` + RAII 互斥；日志页占着串口时点烧录会被直接拦下。
 
 取不到的字段：`flashMode` / `flashId` / `flashVoltage` 是 eFuse 项，espflash 不读，界面显示「—」；

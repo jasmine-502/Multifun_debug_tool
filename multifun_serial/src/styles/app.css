@@ -1346,14 +1346,6 @@ select:focus-visible {
 }
 
 /* 缩进到与输入框左缘对齐 */
-.fw-note {
-  margin: 0;
-  padding-left: calc(88px + var(--space-3));
-  font-size: var(--font-size-sm);
-  color: var(--text-faint);
-  overflow-wrap: anywhere;
-}
-
 .fw-preview {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
@@ -1361,23 +1353,119 @@ select:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* 拖放提示条：高亮表示此刻松手就会接管 */
-.fw-drop {
-  padding: var(--space-2) var(--space-3);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--text-faint);
-  transition:
-    border-color var(--motion-fast) var(--ease-standard),
-    background var(--motion-fast) var(--ease-standard),
-    color var(--motion-fast) var(--ease-standard);
-}
-
-.fw-drop.is-over {
+/* 拖放时给目录输入框描边：不再用常驻的虚线横幅占一整行 */
+.input.is-drop-target {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-strong);
+}
+
+/* 更多设置：低频项折叠起来，标题行右侧给一句摘要 */
+.fw-advanced__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) 0 var(--space-2) 0;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-standard);
+}
+
+.fw-advanced__toggle:hover {
+  color: var(--text);
+}
+
+.fw-advanced__chevron {
+  flex: 0 0 auto;
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.fw-advanced__toggle.is-open .fw-advanced__chevron {
+  transform: rotate(180deg);
+}
+
+.fw-advanced__title {
+  flex: 0 0 auto;
+  font-weight: var(--font-weight-medium);
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+.fw-advanced__summary {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-faint);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fw-advanced__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-1);
+}
+
+/* 贴底操作条：滚到哪都能直接点合并 */
+.fw-actionbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.fw-actionbar__info {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.fw-actionbar__item {
+  white-space: nowrap;
+}
+
+.fw-actionbar__item + .fw-actionbar__item::before {
+  content: "·";
+  margin-right: var(--space-2);
+  color: var(--text-faint);
+}
+
+.fw-actionbar__value {
+  font-family: var(--font-mono);
+  color: var(--text-soft);
+}
+
+/* 输出文件名吃掉剩余宽度，超长省略，完整名在 title 里 */
+.fw-actionbar__name {
+  flex: 1;
+  min-width: 0;
+  padding-left: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Bin 列表表格 */
@@ -1503,24 +1591,6 @@ select:focus-visible {
   color: var(--text-faint);
 }
 
-.fw-info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  flex-wrap: wrap;
-  font-size: var(--font-size-sm);
-  color: var(--text-muted);
-}
-
-.fw-info__item {
-  white-space: nowrap;
-}
-
-.fw-info__value {
-  font-family: var(--font-mono);
-  color: var(--text-soft);
-}
-
 /* 执行日志 */
 
 .fw-log {
@@ -1567,6 +1637,53 @@ select:focus-visible {
 }
 
 /* ==== ESP32 烧录 ====================================================== */
+
+/* 左右两栏：左侧参数与下载任务，右侧「操作日志 / 芯片信息」共用一块面板，
+   这样芯片详情默认不占版面，页面也不会拉成四张卡片的长条 */
+.fx-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: var(--space-4);
+  align-items: stretch;
+}
+
+.fx-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* 右栏跟着左栏一起长高，日志区吃掉剩余高度 */
+.fx-side {
+  min-height: 340px;
+}
+
+.fx-side .card__body {
+  flex: 1;
+  min-height: 0;
+}
+
+.fx-side__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.fx-side__head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+
+.fx-side .fx-log {
+  flex: 1;
+  min-height: 180px;
+  max-height: none;
+}
 
 .fx-config {
   display: flex;
@@ -1769,6 +1886,51 @@ select:focus-visible {
   overflow-wrap: anywhere;
   /* 值可划选复制，和旧版 QLabel 的 TextSelectableByMouse 一致 */
   user-select: text;
+}
+
+/* 检测过之后才出现的详情面板 */
+.fx-chip-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow: auto;
+}
+
+.fx-chip-panel__hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+/* 未检测时的空状态：把「检测芯片」放在这里，省掉一块常驻的大卡片 */
+.fx-chip-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  color: var(--text-faint);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+
+.fx-chip-empty__title {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-muted);
+}
+
+.fx-chip-empty__hint {
+  margin: 0;
+  max-width: 36ch;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
 }
 
 /* 操作日志：与固件合并页同一套终端配色 */
@@ -2087,6 +2249,15 @@ select:focus-visible {
     flex-direction: column;
   }
 
+  /* 烧录页两栏收成一栏，右栏不再强行撑高 */
+  .fx-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fx-side {
+    min-height: 0;
+  }
+
   .search-panel {
     width: 100%;
     flex-basis: auto;
@@ -2119,8 +2290,14 @@ select:focus-visible {
     width: auto;
   }
 
-  .fw-note {
-    padding-left: 0;
+  /* 贴底条在窄屏折行：文件名让位，按钮单独一行 */
+  .fw-actionbar {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .fw-actionbar__name {
+    display: none;
   }
 
   /* 卡片头在窄屏本来就挤：允许按钮区换行，扫描时间折到按钮上方 */

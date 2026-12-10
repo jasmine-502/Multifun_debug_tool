@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FolderOpen, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, FolderOpen, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import Button from "../../shell/Button";
 import Card from "../../shell/Card";
 import PageShell from "../../shell/PageShell";
@@ -148,6 +148,8 @@ export default function FirmwareMergePage({ active }: FirmwareMergePageProps) {
   const [scanning, setScanning] = useState(false);
   const [merging, setMerging] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  /** 输出目录、文件名规则属于低频设置，默认收起，标题行给一句摘要 */
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const appendLog = useCallback((text: string, level: FwLogLevel = "info") => {
     logSeq.current += 1;
@@ -366,30 +368,34 @@ export default function FirmwareMergePage({ active }: FirmwareMergePageProps) {
     [addDate, addVersion, addProject, projectName, version],
   );
 
+  /** 收起状态下也要能一眼看出「输出到哪、文件名带什么」，不用展开 */
+  const settingsSummary = useMemo(() => {
+    const out = outputDir.trim() === "" ? "项目根目录" : basename(outputDir.trim());
+    const flags = [addDate ? "日期" : "", addVersion ? "版本" : "", addProject ? "项目名" : ""]
+      .filter(Boolean)
+      .join("+");
+    return `输出 ${out} · ${flags === "" ? "固定文件名" : flags}`;
+  }, [outputDir, addDate, addVersion, addProject]);
+
   return (
     <PageShell
       title="固件合并"
       subtitle="扫描 ESP-IDF build 目录，按偏移地址把多个 bin 拼成一整片，从 0x0 一次烧录。"
-      actions={
-        <Button variant="primary" onClick={handleMerge} loading={merging}>
-          <Play size={15} />
-          合并固件
-        </Button>
-      }
     >
-      <Card title="合并配置" subtitle="选择项目根目录后会自动扫描 build 目录，也可以直接把它拖进窗口">
-        <div className={`fw-drop${dragOver ? " is-over" : ""}`}>
-          {dragOver
+      <Card
+        title="合并配置"
+        subtitle={
+          dragOver
             ? "松开鼠标：把该目录填入项目根目录并立即扫描"
-            : "把 ESP-IDF 项目目录拖进窗口即可自动填入并扫描"}
-        </div>
-
+            : "选好项目根目录会自动扫描 build 目录，也可以直接把目录拖进窗口"
+        }
+      >
         <div className="fw-config">
           <div className="fw-row">
             <span className="fw-row__label">项目根目录</span>
             <div className="fw-row__controls">
               <input
-                className="input input--mono input--grow"
+                className={`input input--mono input--grow${dragOver ? " is-drop-target" : ""}`}
                 placeholder="选择或拖放 ESP-IDF 项目目录，也可直接选 build 目录"
                 value={rootDir}
                 onChange={(event) => setRootDir(event.target.value)}
@@ -413,44 +419,55 @@ export default function FirmwareMergePage({ active }: FirmwareMergePageProps) {
             </div>
           </div>
 
-          {buildDir !== "" && (
-            <p className="fw-note mono" title={buildDir}>
-              扫描目录：{buildDir}
-            </p>
+          <button
+            type="button"
+            className={`fw-advanced__toggle${settingsOpen ? " is-open" : ""}`}
+            aria-expanded={settingsOpen}
+            onClick={() => setSettingsOpen((prev) => !prev)}
+          >
+            <ChevronDown size={14} className="fw-advanced__chevron" />
+            <span className="fw-advanced__title">更多设置</span>
+            <span className="fw-advanced__summary" title={settingsSummary}>
+              {settingsSummary}
+            </span>
+          </button>
+
+          {settingsOpen && (
+            <div className="fw-advanced__body">
+              <div className="fw-row">
+                <span className="fw-row__label">输出目录</span>
+                <div className="fw-row__controls">
+                  <input
+                    className="input input--mono input--grow"
+                    placeholder="留空则保存到项目根目录"
+                    value={outputDir}
+                    onChange={(event) => setOutputDir(event.target.value)}
+                  />
+                  <Button variant="secondary" size="small" onClick={handleBrowseOutput}>
+                    <FolderOpen size={14} />
+                    浏览
+                  </Button>
+                </div>
+              </div>
+
+              <div className="fw-row">
+                <span className="fw-row__label">文件名格式</span>
+                <div className="fw-row__controls">
+                  <Switch checked={addDate} onChange={setAddDate} label="添加日期时间" />
+                  <Switch checked={addVersion} onChange={setAddVersion} label="添加版本号" />
+                  <Switch checked={addProject} onChange={setAddProject} label="添加项目名称" />
+                </div>
+              </div>
+
+              <div className="fw-row">
+                <span className="fw-row__label">文件名预览</span>
+                <div className="fw-row__controls">
+                  <span className="fw-preview">{previewName}</span>
+                  <span className="field__hint">时间戳在合并那一刻生成</span>
+                </div>
+              </div>
+            </div>
           )}
-
-          <div className="fw-row">
-            <span className="fw-row__label">输出目录</span>
-            <div className="fw-row__controls">
-              <input
-                className="input input--mono input--grow"
-                placeholder="留空则保存到项目根目录"
-                value={outputDir}
-                onChange={(event) => setOutputDir(event.target.value)}
-              />
-              <Button variant="secondary" size="small" onClick={handleBrowseOutput}>
-                <FolderOpen size={14} />
-                浏览
-              </Button>
-            </div>
-          </div>
-
-          <div className="fw-row">
-            <span className="fw-row__label">文件名格式</span>
-            <div className="fw-row__controls">
-              <Switch checked={addDate} onChange={setAddDate} label="添加日期时间" />
-              <Switch checked={addVersion} onChange={setAddVersion} label="添加版本号" />
-              <Switch checked={addProject} onChange={setAddProject} label="添加项目名称" />
-            </div>
-          </div>
-
-          <div className="fw-row">
-            <span className="fw-row__label">文件名预览</span>
-            <div className="fw-row__controls">
-              <span className="fw-preview">{previewName}</span>
-              <span className="field__hint">时间戳在合并那一刻生成</span>
-            </div>
-          </div>
         </div>
       </Card>
 
@@ -460,7 +477,10 @@ export default function FirmwareMergePage({ active }: FirmwareMergePageProps) {
         actions={
           <>
             {scannedAt && (
-              <span className="fw-scanned mono" title="表格是这次扫描得到的快照">
+              <span
+                className="fw-scanned mono"
+                title={buildDir === "" ? "表格是这次扫描得到的快照" : `扫描目录：${buildDir}`}
+              >
                 扫描于 {scannedAt}
               </span>
             )}
@@ -546,26 +566,6 @@ export default function FirmwareMergePage({ active }: FirmwareMergePageProps) {
             </tbody>
           </table>
         </div>
-
-        <div className="fw-info">
-          <span className="fw-info__item">
-            芯片 <span className="fw-info__value">{chip}</span>
-          </span>
-          <span className="fw-info__item">
-            Flash <span className="fw-info__value">{flashSize}</span>
-          </span>
-          <span className="fw-info__item">
-            频率 <span className="fw-info__value">{flashFreq}</span>
-          </span>
-          {version && (
-            <span className="fw-info__item">
-              版本 <span className="fw-info__value">V{version}</span>
-            </span>
-          )}
-          <span className="fw-info__item">
-            条目 <span className="fw-info__value">{rows.length}</span>
-          </span>
-        </div>
       </Card>
 
       <Card
@@ -595,6 +595,37 @@ export default function FirmwareMergePage({ active }: FirmwareMergePageProps) {
           )}
         </div>
       </Card>
+
+      {/* 贴底常驻：滚到列表底部或日志末尾时也不用回头找按钮 */}
+      <div className="fw-actionbar">
+        <div className="fw-actionbar__info">
+          <span className="fw-actionbar__item">
+            芯片 <span className="fw-actionbar__value">{chip}</span>
+          </span>
+          <span className="fw-actionbar__item">
+            Flash <span className="fw-actionbar__value">{flashSize}</span>
+          </span>
+          <span className="fw-actionbar__item">
+            频率 <span className="fw-actionbar__value">{flashFreq}</span>
+          </span>
+          <span className="fw-actionbar__item">
+            <span className="fw-actionbar__value">{rows.length}</span> 个文件
+          </span>
+          <span className="fw-actionbar__name mono" title={previewName}>
+            {previewName}
+          </span>
+        </div>
+        <Button
+          variant="primary"
+          onClick={() => void handleMerge()}
+          loading={merging}
+          disabled={rows.length === 0}
+          title="按偏移地址把列表里的 bin 合并成一个文件"
+        >
+          <Play size={15} />
+          合并固件
+        </Button>
+      </div>
     </PageShell>
   );
 }

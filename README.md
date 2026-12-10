@@ -1,6 +1,13 @@
-# TcpTool — 通信测试上位机
+# Multifun Debug Tool — 通信调试上位机
 
-基于 **Python + PySide6** 的多功能通信调试工具，主打 TCP / UDP 联调与 ESP32 日志查看、烧录、固件合并，内置 VS Code 风格终端日志视图，支持深色 / 浅色主题切换。
+> ### 维护状态：Python 版已停止维护
+>
+> - ❄️ `debug_tool/`（**Python + PySide6** 版，即旧版 `TcpTool.exe`）**自 v2.0 起停止维护**：不再修 bug、不再发版、不再由 CI 构建，仅作历史参考保留。
+> - ✅ `multifun_serial/`（**Tauri 2 + React + Rust**，产品名 **Multifun Serial**）是唯一在维护的版本，新功能与问题修复都只在这里做。
+> - **本仓库里没有特别说明时，提到的「问题 / bug / 需求」一律指 Rust 版。**
+> - AI 助手 / 自动化脚本的改码约定见 **[AGENTS.md](AGENTS.md)**（默认不要改 Python 版）。
+
+Multifun Serial 主打 TCP / UDP 联调与 ESP32 日志查看、烧录、固件合并，内置 VS Code 风格终端日志视图，支持深色 / 浅色主题切换。
 
 ## 功能一览
 
@@ -20,25 +27,46 @@
 
 ## 下载
 
-前往 [Releases](https://github.com/jasmine-502/Multifun_debug_tool/releases/latest) 下载最新版 `TcpTool.exe`（Windows 单文件免安装版），双击即运行，无需解压。
+前往 [Releases](https://github.com/jasmine-502/Multifun_debug_tool/releases/latest) 下载最新版 **Multifun Serial** 的 Windows 安装包（`.msi`）。
 
-> 打包后的 exe 已内置 esptool，无需另装 Python 或乐鑫工具。
+> Python 版 `TcpTool.exe` 已不再由 GitHub Actions 构建，需要的话按下方「源码运行 / 打包」在本地自行打包；历史 Release 里的 exe 仍可下载。
 
 ## 仓库结构
 
 ```
 Multifun_debug_tool/
-├── debug_tool/      Windows 上位机（Python + PySide6，本仓库主体）
+├── multifun_serial/ Multifun Serial 上位机（Tauri 2 + React + Rust，本仓库主体，持续维护）
+│   ├── src/                 前端（React + TS，features/ 下按功能分页）
+│   ├── src-tauri/src/       Rust 后端（串口 / 日志 / 烧录 / 固件合并 / TCP / UDP）
+│   └── scripts/             版本号同步等构建脚本
+├── debug_tool/      Windows 上位机旧版（Python + PySide6，❄️ 已停止维护，仅作参考）
 │   ├── qt_app.py            程序入口
 │   ├── app/                 各功能标签页与核心模块
 │   ├── tool/                固件合并核心逻辑
 │   ├── packaging/           PyInstaller 打包配置与脚本
-│   └── README.md            详细使用文档（功能、烧录说明、故障排除）
+│   └── README.md            历史使用文档
 ├── esp_log_app/     ESP32 日志 Android 端（Kotlin + Jetpack Compose）
-└── multifun_serial/ Multifun Serial 串口工具（Tauri + React，日志 / HEX / 固件合并）
+└── AGENTS.md        AI 助手改码约定（默认目标 = Rust 版，禁止改 Python 版）
 ```
 
 ## 源码运行 / 打包
+
+### Multifun Serial（Rust 版，在维护）
+
+```bash
+cd multifun_serial
+npm ci                                  # 前端依赖
+npm run dev                             # tauri dev，热重载
+npm run tauri -- build --bundles msi    # 出 MSI 安装包
+```
+
+> 版本号只改 `multifun_serial/package.json` 的 `version`，`scripts/sync-version.mjs` 会自动同步到 `tauri.conf.json` 与 `Cargo.toml`。
+
+打 tag（`v*`）会触发 GitHub Actions 自动构建并发布 Release，产物只有 `multifun_serial` 的 MSI 安装包；**CI 里已无 Python 打包**。
+
+### TcpTool（Python 版，已停止维护）
+
+以下命令仅为想自己本地重现旧版的人保留，**不再接受功能更新与 bug 修复**：
 
 ```bash
 # 安装依赖
@@ -53,12 +81,13 @@ python qt_app.py
 packaging\build_exe.bat
 ```
 
-打 tag（`v*`）会触发 GitHub Actions 自动构建并发布 Release。
-
 ## 文档
 
-功能使用说明、ESP32 烧录注意事项、故障排除等详见 **[debug_tool/README.md](debug_tool/README.md)**。
+- **Multifun Serial（Rust 版）**：详见 **[multifun_serial/README.md](multifun_serial/README.md)**（设计基线、各页面实现、构建与发布说明）
+- **AI 助手改码约定**：**[AGENTS.md](AGENTS.md)**
+- **TcpTool（Python 版）历史文档**：[debug_tool/README.md](debug_tool/README.md)（已停止维护，仅供查阅）
 
 ## 版本历史
 
-见 [debug_tool/README.md 的「版本历史」](debug_tool/README.md#版本历史)，当前版本 **v1.7.0**。
+- **Multifun Serial（在维护）**：当前版本见 `multifun_serial/package.json` 的 `version`，历史版本见 [Releases](https://github.com/jasmine-502/Multifun_debug_tool/releases)。
+- **TcpTool（Python 版，已冻结）**：停在 v1.7.0，版本历史见 [debug_tool/README.md 的「版本历史」](debug_tool/README.md#版本历史)。

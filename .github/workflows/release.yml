@@ -10,39 +10,7 @@ on:
     types: [created, published]
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v5
-    
-    - name: Set up Python
-      uses: actions/setup-python@v6
-      with:
-        python-version: '3.11'
-    
-    - name: Install dependencies
-      working-directory: debug_tool
-      run: |
-        python -m pip install --upgrade pip
-        pip install pyinstaller
-        pip install -r packaging/requirements.txt
-    
-    # spec 默认 onefile，产物就是单个 dist/TcpTool.exe
-    - name: Build EXE
-      working-directory: debug_tool
-      run: |
-        python -m PyInstaller --noconfirm packaging/TcpTool.spec
-
-    - name: Upload artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: windows-build
-        path: debug_tool/dist/TcpTool.exe
-        if-no-files-found: error
-
-  # Tauri 版（multifun_serial）的 MSI 安装包，和 TcpTool.exe 一起挂到 Release。
+  # Tauri 版（multifun_serial）的 MSI 安装包，构建后挂到 Release。
   build-tauri-msi:
     runs-on: windows-latest
 
@@ -97,81 +65,31 @@ jobs:
         path: multifun_serial/src-tauri/target/release/bundle/msi/*.msi
         if-no-files-found: error
 
-  # build-linux-arm:
-  #   runs-on: ubuntu-latest
-  #   
-  #   steps:
-  #   - name: Checkout code
-  #     uses: actions/checkout@v4
-  #   
-  #   - name: Set up QEMU
-  #     uses: docker/setup-qemu-action@v3
-  #     with:
-  #       platforms: arm
-  #   
-  #   - name: Build for ARM using Docker
-  #     run: |
-  #       docker run --rm --platform linux/arm/v7 \
-  #         -v ${{ github.workspace }}:/workspace \
-  #         -w /workspace/debug_tool \
-  #         python:3.11-slim-bullseye \
-  #         bash -c "
-  #           apt-get update && \
-  #           apt-get install -y gcc g++ make binutils zlib1g-dev && \
-  #           python -m pip install --upgrade pip && \
-  #           pip install pyinstaller && \
-  #           pip install -r packaging/requirements.txt && \
-  #           python -m PyInstaller --noconfirm packaging/TcpTool.spec
-  #         "
-  #   
-  #   - name: Rename artifact
-  #     run: |
-  #       mv debug_tool/dist/TcpTool debug_tool/dist/TcpTool-Linux-ARM
-  #   
-  #   - name: Upload artifact
-  #     uses: actions/upload-artifact@v4
-  #     with:
-  #       name: linux-arm-build
-  #       path: debug_tool/dist/TcpTool-Linux-ARM
-
   release:
-    needs: [build-windows, build-tauri-msi]
+    needs: [build-tauri-msi]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v5
-    
-    - name: Download Windows artifact
-      uses: actions/download-artifact@v8
-      with:
-        name: windows-build
-        path: artifacts
 
     - name: Download MSI artifact
       uses: actions/download-artifact@v8
       with:
         name: multifun-serial-msi
         path: artifacts
-    
-    # - name: Download Linux ARM artifact
-    #   uses: actions/download-artifact@v4
-    #   with:
-    #     name: linux-arm-build
-    #     path: artifacts
-    
+
     - name: Get tag name
       id: tag
       run: echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-    
+
     - name: Upload to Release
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ steps.tag.outputs.tag || github.event.release.tag_name }}
         files: |
-          artifacts/TcpTool.exe
           artifacts/*.msi
         draft: false
         prerelease: false

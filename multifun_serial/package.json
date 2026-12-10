@@ -1,7 +1,7 @@
 {
   "name": "multifun-serial",
   "private": true,
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "Multifun Serial 串口工具（Tauri + React）：ESP 日志解析 + 通用串口 HEX / 文本查看",
   "type": "module",
   "scripts": {
